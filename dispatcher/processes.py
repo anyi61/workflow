@@ -190,7 +190,7 @@ def worker_main():
             require(hub._live(db, r), "run revoked before worker startup")
             config = hub.config(db)
             task = r["task_id"]
-            context = hub.show_card(task)
+            context = hub.build_context(task, run)
             (hub.directory / "logs" / run / "context.json").write_text(encode(context), encoding="utf-8")
             db.execute("UPDATE runs SET pid=?,ready=1 WHERE id=?", (os.getpid(), run))
         result = execute(hub, run, config["executors"][executor], "executor")

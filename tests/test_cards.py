@@ -17,14 +17,51 @@ class CardTests(RepoCase):
             c = card()
             c["acceptance"]["main_path"][0]["verification"] = verification
             cases.append(c)
-        c = card()
-        c["acceptance"]["main_path"][0]["text"] = "高性能"
-        cases.append(c)
         for c in cases:
             with self.subTest(card=c):
                 self.hub.draft_card("T1", c, str(self.wt))
                 with self.assertRaises(Error):
                     self.hub.freeze_card("T1", self.base)
+
+    def test_technical_wording_is_not_blacklisted(self):
+        c = card()
+        c["acceptance"]["main_path"][0]["text"] = "5 秒内优雅退出进程"
+        c["acceptance"]["main_path"][0]["verification"]["details"] = "发送退出信号，观察进程在 5 秒内退出且退出码为 0"
+        self.prepare(data=c)
+        self.assertEqual(self.hub.show_card("T1")["card"], c)
+
+    def test_human_and_ai_review_require_nonempty_check_actions(self):
+        self.init()
+        for method in ("human", "ai_review"):
+            for details in (None, "", " \n\t"):
+                with self.subTest(method=method, details=details):
+                    c = card()
+                    v = {"method": method}
+                    if details is not None:
+                        v["details"] = details
+                    c["acceptance"]["boundaries"][0]["verification"] = v
+                    self.hub.draft_card("T1", c, str(self.wt))
+                    with self.assertRaisesRegex(Error, "verification details"):
+                        self.hub.freeze_card("T1", self.base)
+
+    def test_subjective_human_action_can_be_frozen(self):
+        c = card()
+        c["acceptance"]["main_path"][0].update(text="美观、合理、高性能、优雅均需结合以下检查动作评价", verification={
+            "method": "human", "details": "打开设置页，切换亮暗主题，核对标题未遮挡且按钮文字可读"})
+        self.prepare(data=c)
+
+    def test_program_check_and_requirement_ids_must_be_registered(self):
+        self.init()
+        for key in ("check", "requirement"):
+            c = card()
+            row = c["acceptance"]["main_path"][0]
+            if key == "check":
+                row["verification"]["check_id"] = "not-registered"
+            else:
+                row["requirement_ids"] = ["not-registered"]
+            self.hub.draft_card("T1", c, str(self.wt))
+            with self.subTest(key=key), self.assertRaises(Error):
+                self.hub.freeze_card("T1", self.base)
 
     def test_snapshot_is_immutable_and_revision_preserves_counters(self):
         self.prepare()

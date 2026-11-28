@@ -21,7 +21,7 @@
         "id": "A2",
         "text": "test.json remains present and unchanged",
         "requirement_ids": ["R1"],
-        "verification": {"method": "ai_review", "details": "Compare test.json against the base commit."}
+        "verification": {"method": "ai_review", "details": "Compare test.json against the base commit and confirm its contents are unchanged."}
       }
     ],
     "non_goals": [
@@ -29,7 +29,7 @@
         "id": "A3",
         "text": "No network calls are introduced",
         "requirement_ids": ["R1"],
-        "verification": {"method": "ai_review", "details": "Inspect all added code for network access."}
+        "verification": {"method": "ai_review", "details": "Inspect all added code and confirm no network access is introduced."}
       }
     ]
   }

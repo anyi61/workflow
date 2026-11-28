@@ -4,7 +4,7 @@
 
 ## 运行与自检
 
-需要 Python **3.12+**、Git；初始化 shell 脚本另需 Bash。无需 pip、第三方 Python 包或外部数据库。在本仓库根目录运行：
+需要 Python **3.12+**、Git。无需 Bash、pip、第三方 Python 包或外部数据库。在本仓库根目录运行：
 
 ```sh
 python -m unittest discover -s tests -v
@@ -21,9 +21,9 @@ python -m dispatcher --help
 - [DESIGN.md](DESIGN.md)：体系设计与 alpha/beta 边界。
 - [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)：账本结构与实现约定。
 - `dispatcher/`：CLI、事务账本、任务卡、状态机、Git、监督进程与串行合入。
-- [rules/base.md](rules/base.md)、[rules/brain.md](rules/brain.md)、[rules/reviewer.md](rules/reviewer.md)：通用、主脑、独立审查员规则。
-- [templates/task-card.md](templates/task-card.md)：人审模板；同目录 JSON 文件用于 CLI。
-- [scripts/init-worktree.sh](scripts/init-worktree.sh)：检查显式指定的测试配置，缺失立即失败。
+- [rules/base.md](rules/base.md)、[rules/brain.md](rules/brain.md)、[rules/executor.md](rules/executor.md)、[rules/reviewer.md](rules/reviewer.md)：通用、主脑、执行器、独立审查员规则。
+- [templates/task-card.md](templates/task-card.md)：JSON 字段填写说明；[task-card.example.json](templates/task-card.example.json) 是唯一任务卡格式示例。
+- `dispatcher/gitops.py`：内置所有 `test_configs` 的安全路径与普通文件校验，启动执行器前自动执行；原独立初始化 shell 脚本已删除。
 
 调度器源码仓库与被管理的业务仓库分开。默认账本为 `~/.agent-hub/<project_id>/state.db`，快照、候选、验收证据、失败事件和裁决存 SQLite；日志、四项上下文和工作树残留归档放在同一共享目录。共享目录不能位于业务工作树内。
 
@@ -44,7 +44,7 @@ python -m dispatcher --project demo start-run --task T1 --executor implement
 python -m dispatcher --project demo status --task T1
 ```
 
-`start-run` 返回唯一 `run_id` 并启动独立监督进程，调用 CLI 退出不影响监督。先归档残留，再复位到上次候选提交；没有候选则复位到冻结基准。指定测试配置在复位目标缺失时拒绝启动。执行器成功退出、`executor_done=1` 后记录候选：
+`start-run` 返回唯一 `run_id` 并启动独立监督进程，调用 CLI 退出不影响监督。先归档残留，再复位到上次候选提交；没有候选则复位到冻结基准。Python 调度层检查项目配置 `test_configs` 中的所有文件：路径必须在工作树内，不能经由软链或 junction，文件必须存在且为普通文件；复位目标缺少任一声明文件，或复位后校验失败，均在启动执行器前直接拒绝，绝不回退默认或生产配置。执行器成功退出、`executor_done=1` 后记录候选：
 
 ```sh
 python -m dispatcher --project demo record-candidate --run <run_id>
@@ -69,9 +69,27 @@ python -m dispatcher --project demo show-card --task T1
 
 Git 与 SQLite 无跨系统事务。合入先持久化独占意图，再修改 Git，最后登记完成。进程中断时保持合入锁；运行 `recover-integration` 根据实际目标提交恢复完成，或退回待裁决。目标偏离已登记的前后提交时保持锁供人工检查。不会仅修改账本冒充代码已合入。
 
+## 构建执行器上下文
+
+```sh
+python -m dispatcher --project demo build-context --task T1
+python -m dispatcher --project demo build-context --task T1 --run <run_id>
+```
+
+返回标准 JSON 包装，`result.sections` 是顺序固定的四段数组：
+
+1. `rules`：调度器仓库内 `rules/base.md` 与 `rules/executor.md` 原文。
+2. `task_card`：当前冻结 JSON 快照、版本、基准提交和哈希；`related_files` 是卡内引用，不额外读取业务文件。
+3. `tips`：项目配置中与 `task_type` 匹配的提醒。
+4. `previous_blockers`：首次实现为 `[]`；修复时保留上一轮有效审查阻断项的全部原字段与原文，程序检查失败则附原始检查结果。建议、证据不足的待验证项和晚到结果不注入。
+
+省略 `--run` 时，优先选择当前活跃运行；没有活跃运行则预览下一轮。指定运行时仅查询其之前的有效反馈，且要求任务、当前卡版本匹配；历史首次实现不会混入之后产生的阻断。新的通过审查会停止传播已解决的旧阻断。
+
+命令使用 SQLite 只读连接，不调用会更新超时状态的 `status`，不写事件、日志或工作树。监督进程复用同一入口生成 `AGENT_CONTEXT_PATH` 指向的 `context.json`，Orca 或外部脚本可直接使用相同四段结构。
+
 ## 任务卡、预算与裁决
 
-任务卡 JSON 必须包含非空 `main_path`、`boundaries`、`non_goals`。每项必须有稳定 `id`、`text`、已注册 `requirement_ids`、`verification.method` 和具体 `verification.details`；方法为 `program|ai_review|human`，程序验证另引用固定 `check_id`。明确模糊词会拒绝冻结，自然语言语义仍需人审。
+任务卡 JSON 必须包含 `acceptance` 内非空的 `main_path`、`boundaries`、`non_goals` 三栏。每项必须有稳定 `id`、`text`、已注册 `requirement_ids`、`verification.method` 和非空 `verification.details`；方法为 `program|ai_review|human`，程序验证另引用固定 `check_id`。ai_review 和 human 在 details 写清具体检查动作与预期现象。程序只校验结构和非空字段，不使用模糊词黑名单。主脑先逐条识别泛化或纯定性效果，提出量化或现象化改写，经用户确认后填入 JSON 草稿；主观体验明确交给 human 验证。
 
 冻结快照不可原地修改。改卡先 `draft-card` 再 `freeze-card`；删改已批准条件须 `--approval-ref`，计数与任务截止时间保留。每轮派活和收回结果必须使用当前版本检查点；上一轮派活检查点不能重用。
 

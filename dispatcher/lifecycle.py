@@ -242,6 +242,7 @@ class Hub:
                         require(gitops.git(path, "cat-file", "-e", target + ":" + name, check=False).returncode == 0,
                                 "reset target lacks test configuration: " + name)
                     archive = gitops.archive_reset(path, self.directory, task, run_id, target)
+                    gitops.validate_test_configs(path, config)
                     gitops.fingerprint(path, config)
                     event(db, task, run_id, "worktree_reset", archive)
                     event(db, task, run_id, "run_started", {"executor": executor})
@@ -562,6 +563,10 @@ class Hub:
             return {"task_id": task, "version": t["version"], "base_commit": s["base_commit"], "sha256": s["sha256"],
                     "card": card, "tips": config.get("tips", {}).get(card["task_type"], []),
                     "previous_evidence": [dict(x, payload=json.loads(x["payload"])) for x in previous]}
+
+    def build_context(self, task, run=None):
+        from .context import build_context
+        return build_context(self, task, run)
 
     def events(self, task=None):
         with self.ledger.read() as db:

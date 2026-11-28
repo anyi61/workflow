@@ -3,7 +3,6 @@
 from .db import require
 
 SECTIONS = ("main_path", "boundaries", "non_goals")
-VAGUE = ("美观", "合理", "高性能", "优雅")
 
 
 def validate(card, config, requirement_ids):
@@ -23,7 +22,6 @@ def validate(card, config, requirement_ids):
                 require(isinstance(row.get(field), str) and row[field].strip(), f"missing criterion {field}")
             require(row["id"] not in ids, "duplicate criterion id")
             ids.add(row["id"])
-            require(not any(word in row["text"] for word in VAGUE), "vague acceptance wording")
             reqs = row.get("requirement_ids")
             require(isinstance(reqs, list) and reqs and all(isinstance(x, str) and x in requirement_ids for x in reqs),
                     "criterion needs registered requirement ids")

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import tarfile
 
@@ -50,12 +51,19 @@ def safe_relative(path, text):
     return target
 
 
+def validate_test_configs(path, config):
+    """Check every explicitly declared test config; never choose a fallback."""
+    for name in config["test_configs"]:
+        p = safe_relative(path, name)
+        require(p.exists(), f"missing test configuration: {name}")
+        require(stat.S_ISREG(p.lstat().st_mode), f"test configuration must be a regular file: {name}")
+
+
 def fingerprint(path, config):
+    validate_test_configs(path, config)
     items = {}
     for name in sorted(set(config["test_configs"] + config.get("lock_files", []))):
         p = safe_relative(path, name)
-        if name in config["test_configs"]:
-            require(p.is_file(), f"missing test configuration: {name}")
         require(not p.exists() or p.is_file(), "fingerprint entry must be a file")
         items[name] = hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
     return items

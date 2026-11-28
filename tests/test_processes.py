@@ -1,7 +1,4 @@
 import os
-from pathlib import Path
-import shutil
-import subprocess
 import sys
 import tarfile
 import time
@@ -9,7 +6,7 @@ from unittest import mock
 
 from dispatcher.db import Error
 from dispatcher.gitops import git
-from helpers import ROOT, RepoCase
+from helpers import RepoCase
 
 
 class ProcessTests(RepoCase):
@@ -96,20 +93,68 @@ class ProcessTests(RepoCase):
             self.hub.start_run("T1", "noop")
         self.assertEqual(self.task()["infra"], 1)
 
-    def test_initialization_script_requires_explicit_test_config(self):
+    def test_any_missing_declared_config_refuses_before_executor(self):
+        marker = self.root / "executor-started"
+        self.config["executors"]["build"]["argv"] = [sys.executable, "-c", "from pathlib import Path;Path(" + repr(str(marker)) + ").touch()"]
+        (self.repo / "second-test.json").write_text('{}')
+        git(self.repo, "add", "second-test.json")
+        git(self.repo, "commit", "-m", "add second test config")
+        self.config["test_configs"].append("second-test.json")
         self.prepare()
-        self.begin()
-        bash = shutil.which("bash")
-        if not bash and os.name == "nt":
-            possible = Path(shutil.which("git")).parent.parent / "bin" / "bash.exe"
-            if possible.exists():
-                bash = str(possible)
-        if not bash:
-            self.skipTest("Bash not installed")
-        script = str(ROOT / "scripts" / "init-worktree.sh")
-        good = subprocess.run([bash, script, str(self.wt), "test.json"], capture_output=True, timeout=10)
-        bad = subprocess.run([bash, script, str(self.wt), "production.json"], capture_output=True, timeout=10)
-        self.assertEqual(good.returncode, 0, good.stderr)
-        self.assertEqual(bad.returncode, 2)
-        traversal = subprocess.run([bash, script, str(self.wt), "../test.json"], capture_output=True, timeout=10)
-        self.assertEqual(traversal.returncode, 2)
+        # Leave the first configuration present, remove only the second at target.
+        git(self.repo, "rm", "second-test.json")
+        git(self.repo, "commit", "-m", "remove second test config")
+        self.hub.freeze_card("T1", "HEAD")
+        self.dispatch_checkpoint()
+        with self.assertRaisesRegex(Error, "second-test.json"):
+            self.hub.start_run("T1", "build")
+        self.assertFalse(marker.exists())
+        self.assertFalse((self.hub.directory / "logs").exists())
+        self.assertFalse((self.wt / "output.txt").exists())
+        self.assertFalse(any(e["category"] == "process_started" for e in self.hub.events()))
+
+    def test_post_reset_config_gate_checks_every_file_before_spawn(self):
+        (self.repo / "second-test.json").write_text('{}')
+        git(self.repo, "add", "second-test.json")
+        git(self.repo, "commit", "-m", "add configuration")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        self.config["test_configs"].append("second-test.json")
+        self.prepare()
+        from dispatcher.gitops import archive_reset
+        def remove_after_reset(*args):
+            result = archive_reset(*args)
+            (self.wt / "second-test.json").unlink()
+            return result
+        with mock.patch("dispatcher.gitops.archive_reset", side_effect=remove_after_reset):
+            with self.assertRaisesRegex(Error, "missing test configuration: second-test.json"):
+                self.hub.start_run("T1", "build")
+        self.assertFalse((self.hub.directory / "logs").exists())
+        self.assertFalse((self.wt / "output.txt").exists())
+
+    def test_test_config_directory_and_traversal_are_rejected(self):
+        from dispatcher.gitops import validate_test_configs
+        folder = self.repo / "config-dir"
+        folder.mkdir()
+        for path in ("config-dir", "../repo/test.json"):
+            config = dict(self.config, test_configs=[path])
+            with self.subTest(path=path), self.assertRaises(Error):
+                validate_test_configs(self.repo, config)
+
+    def test_symlink_test_config_is_rejected(self):
+        from dispatcher.gitops import validate_test_configs
+        link = self.repo / "test-link.json"
+        try:
+            link.symlink_to(self.repo / "test.json")
+        except OSError:
+            self.skipTest("OS account lacks symlink privilege")
+        with self.assertRaisesRegex(Error, "symlink"):
+            validate_test_configs(self.repo, dict(self.config, test_configs=["test-link.json"]))
+
+    def test_non_regular_test_config_is_rejected(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("OS does not support FIFO files")
+        from dispatcher.gitops import validate_test_configs
+        pipe = self.repo / "test.pipe"
+        os.mkfifo(pipe)
+        with self.assertRaisesRegex(Error, "regular file"):
+            validate_test_configs(self.repo, dict(self.config, test_configs=["test.pipe"]))

@@ -59,6 +59,9 @@ def parser():
     x = sub.add_parser("integrate")
     x.add_argument("--task", required=True)
     sub.add_parser("recover-integration")
+    x = sub.add_parser("build-context")
+    x.add_argument("--task", required=True)
+    x.add_argument("--run")
     for command in ("status", "events", "show-card"):
         x = sub.add_parser(command)
         x.add_argument("--task", required=(command == "show-card"))
@@ -100,6 +103,8 @@ def main(argv=None):
             result = hub.status(a.task)
         elif a.command == "events":
             result = hub.events(a.task)
+        elif a.command == "build-context":
+            result = hub.build_context(a.task, a.run)
         else:
             result = hub.show_card(a.task)
         print(encode({"ok": True, "result": result}))

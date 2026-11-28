@@ -11,6 +11,7 @@ README.md
 rules/
   base.md
   brain.md
+  executor.md
   reviewer.md
   tips/
     README.md
@@ -18,13 +19,14 @@ templates/
   task-card.md
   task-card.example.json
 scripts/
-  init-worktree.sh
+  demo.py
 dispatcher/
   __init__.py
   __main__.py
   cli.py          # argparse；JSON 输出与稳定退出码
   db.py           # schema、事务、迁移与账本读取
   cards.py        # 草稿、格式校验、版本冻结
+  context.py      # 只读四段上下文，CLI 与监督进程共用
   lifecycle.py    # 状态机、计数、检查点、裁决
   gitops.py       # 白名单路径、worktree、归档与版本绑定
   processes.py    # 固定执行配置、进程组、超时与清理
@@ -32,6 +34,7 @@ dispatcher/
 tests/
   helpers.py
   test_cards.py
+  test_context.py
   test_lifecycle.py
   test_processes.py
   test_integration.py
@@ -40,7 +43,7 @@ tests/
 
 运行入口：`python -m dispatcher`。测试入口：`python -m unittest discover -s tests -v`。
 
-目标部署环境为 Linux，并支持 Windows；进程树终止分别使用 POSIX 进程组和 Windows kill-on-close Job Object。Windows 子进程挂起创建，加入 Job 后恢复，避免子进程抢先生成未受管后代。初始化脚本在 Bash 环境验证，Python 入口也执行指定配置存在性校验。
+目标部署环境为 Linux，并支持 Windows；进程树终止分别使用 POSIX 进程组和 Windows kill-on-close Job Object。Windows 子进程挂起创建，加入 Job 后恢复，避免子进程抢先生成未受管后代。所有测试配置的路径、存在性和普通文件校验统一由 Python 调度层在启动执行器前执行，无需独立 Bash 脚本。
 
 ## 共享状态目录
 
@@ -79,9 +82,9 @@ SQLite 是调度层的一致性边界。模型只读权限和人工裁决身份�
 
 ## 任务卡与 CLI
 
-机器输入使用 JSON，Markdown 模板供人阅读。`acceptance` 必须有 `main_path`、`boundaries`、`non_goals` 三个非空数组；每项必须包含 `id`、`text`、`requirement_ids`、`verification.method` 和 `verification.details`。方法枚举为 `program`、`ai_review`、`human`；程序验证引用固定 `check_id`，不把任务卡字符串作为 shell 命令执行。
+任务卡唯一格式为 JSON，Markdown 仅逐字段说明 JSON 示例，不作为另一种输入模板。`acceptance` 必须有 `main_path`、`boundaries`、`non_goals` 三个非空数组；每项必须包含 `id`、`text`、`requirement_ids`、`verification.method` 和非空的 `verification.details`。方法枚举为 `program`、`ai_review`、`human`；程序验证引用固定 `check_id`，不把任务卡字符串作为 shell 命令执行。
 
-V1-alpha 硬校验字段、枚举、非空内容和明确列举的模糊词；不能声称通过格式校验就能判断所有自然语言歧义。需求覆盖的语义判断仍需人审；删改既有已批准验收项必须记录人工批准，新版本不得重置计数。
+V1-alpha 仅硬校验结构、字段类型、枚举、非空内容与已注册编号，不使用模糊词黑名单。泛化或纯定性效果由主脑提出改写建议，经用户确认后填入 JSON；主观体验写明 human 检查动作。需求覆盖的语义判断仍需人审；删改既有已批准验收项必须记录人工批准，新版本不得重置计数。
 
 核心命令：
 
@@ -95,6 +98,7 @@ V1-alpha 硬校验字段、枚举、非空内容和明确列举的模糊词；�
 - `decide`：六个固定选项，记录原因和人工身份；恢复必须使用新 `run_id`。
 - `integrate`：要求回收检查点完整，在串行锁内重新校验候选，执行 Git 合入并确认目标引用后再标记完成。
 - `status` / `show-card` / `events`：只读恢复与追踪入口。
+- `build-context`：只读连接拼出 rules、task_card、tips、previous_blockers 四段；支持指定当前卡版本的 run_id，过滤晚到结果、建议及待验证项，监督进程复用该入口。
 
 执行器与检查器配置由部署者预置，CLI 只选择已注册标识，不提供 `--command` 或 shell 字符串入口。不在本次实现具体模型供应商 SDK 或 Orca 自动接线。
 
