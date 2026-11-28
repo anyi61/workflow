@@ -1,0 +1,18 @@
+{
+  "goal": "Deliver the greeting task",
+  "repo": "/absolute/path/to/repository",
+  "integration_branch": "main",
+  "allowed_roots": ["/absolute/path/to/task-worktrees"],
+  "test_configs": ["test.json"],
+  "lock_files": ["requirements.lock"],
+  "total_timeout": 1800,
+  "requirements": [{"id": "R1", "text": "Deliver a hello greeting without network access", "approval_ref": "human-approved-requirement-R1"}],
+  "milestones": [{"id": "M1", "description": "First working greeting"}],
+  "executors": {
+    "implement": {"argv": ["/absolute/path/to/trusted-executor", "--non-interactive"], "timeout": 600}
+  },
+  "checks": {
+    "unit": {"argv": ["/absolute/path/to/python3", "-m", "unittest", "discover", "-s", "tests"], "timeout": 120}
+  },
+  "tips": {"code": ["Use only the explicitly configured test environment."]}
+}

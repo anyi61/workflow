@@ -1,0 +1,36 @@
+{
+  "title": "Write the greeting file",
+  "task_type": "code",
+  "dependencies": [],
+  "related_files": ["hello.txt"],
+  "acceptance": {
+    "main_path": [
+      {
+        "id": "A1",
+        "text": "hello.txt contains exactly hello followed by a newline",
+        "requirement_ids": ["R1"],
+        "verification": {
+          "method": "program",
+          "check_id": "unit",
+          "details": "The registered unit check reads hello.txt and compares its bytes."
+        }
+      }
+    ],
+    "boundaries": [
+      {
+        "id": "A2",
+        "text": "test.json remains present and unchanged",
+        "requirement_ids": ["R1"],
+        "verification": {"method": "ai_review", "details": "Compare test.json against the base commit."}
+      }
+    ],
+    "non_goals": [
+      {
+        "id": "A3",
+        "text": "No network calls are introduced",
+        "requirement_ids": ["R1"],
+        "verification": {"method": "ai_review", "details": "Inspect all added code for network access."}
+      }
+    ]
+  }
+}

@@ -8,3 +8,9 @@
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Python and local dispatcher state
+__pycache__/
+*.py[cod]
+.agent-hub/
+.coverage
